@@ -8,7 +8,6 @@ use craft::ui::buttons::{Button, IconButton};
 use craft::ui::contract::{Bind, Outcome as _, Props as _, Show as _, ShowContainer as _};
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::popover::DropVeil;
-use craft::ui::runtime::env::WindowKey;
 use craft::ui::runtime::windows::{WindowHit, WindowHost};
 use craft::ui::runtime::{cursor, pointer};
 use craft::ui::shell::{AppShell, Slot, TitleBar};
@@ -30,14 +29,21 @@ pub(crate) const HOME_ICON: &str = "home";
 /// app, which does the presentation work in one place.
 pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     // Production's dialogs end with their buttons: no close x in the title row.
-    craft::ui::dialog::set_close_button(ui.ctx(), false);
+    let embedded = app.in_host_window();
+    if !embedded {
+        craft::ui::dialog::set_close_button(ui.ctx(), false);
+    }
     let hidden = app.hidden_interface();
-    let modes_visible = !hidden.mode_bar(app.native_menu.is_some());
+    let modes_visible = !embedded && !hidden.mode_bar(app.native_menu.is_some());
+    // The host has no tab for Combine files, so its view shows the way back.
+    let back_visible = embedded && app.combine_showing();
     let window_ui = !hidden.window_ui;
     let fallback_rail = window_ui && !app.rail_controls_top && side_panels::rail_anchor(app).is_none();
     // The view controls in a bar above the document (#5240): the bar is its own row, so it never covers the page.
     let controls_bar = window_ui && app.rail_controls_top && app.active_ids().is_some() && !app.full_screen_document();
-    let out = AppShell::new(WindowKey::main())
+    let window = app.window_key();
+    let shell = if embedded { AppShell::embedded(window) } else { AppShell::new(window) };
+    let out = shell
         .toast_alignment(egui::Align2::CENTER_BOTTOM)
         .screen_mode(Bind::given(app.screen_mode))
         // A presentation shows the page and nothing else, so no reveal brings the bars back.
@@ -45,8 +51,18 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         // macOS with a right-to-left system language puts the traffic lights at the right: the title bar mirrors
         // with them, Home beside the lights and the tabs reading from the right (production 4448ee940).
         .title_follows_lights(true)
-        .title_bar(|_| None, |ui, _, app: &mut PdfCraftApp| title_bar(app, ui))
+        .title_bar_if(!embedded, |_| None, |ui, _, app: &mut PdfCraftApp| title_bar(app, ui))
         .top(Slot::new("modes").visible(modes_visible), |_| None, |ui, _, app: &mut PdfCraftApp| mode_bar::show(app, ui))
+        .top(
+            Slot::new("embed-back").visible(back_visible),
+            |_| None,
+            |ui, _, app: &mut PdfCraftApp| {
+                if Button::new(tl!("Close")).variant(Variant::GHOST).icon(IconId::new("chevron_left")).show(ui).clicked() {
+                    let ctx = ui.ctx().clone();
+                    app.close_combine_tab(&ctx);
+                }
+            },
+        )
         .top(
             Slot::new("view-rail-top").visible(controls_bar),
             |_| None,
@@ -102,9 +118,12 @@ fn window_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     {
         // While the page grid shows, it takes files dropped anywhere in the window: one let go off the grid goes
         // in after the last page, as there is no gap under the pointer to say where.
+        let hosted = app.in_host_window();
         let grid = app.active_ids().filter(|(_, id)| app.session.get(*id).is_some_and(|doc| doc.allows_assembly())).map(|(index, _)| index);
         match grid.and_then(|index| app.views.get_mut(index)).filter(|view| view.organize) {
             Some(view) => view.dropped_files = Some((usize::MAX, files)),
+            // A host opens the files dropped on its window itself.
+            None if hosted => {}
             None => {
                 let ctx = ui.ctx().clone();
                 app.open_dropped(&ctx, files);

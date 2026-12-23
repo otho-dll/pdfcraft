@@ -302,6 +302,15 @@ impl Session {
         self.rename_file_in(id, typed, None)
     }
 
+    /// Record that document `id`'s file is now `path`: another program (a host the app is embedded in) moved it.
+    pub fn set_path(&mut self, id: DocId, path: &Path) {
+        if let Ok(doc) = self.doc_mut(id) {
+            let text = path.to_string_lossy().into_owned();
+            doc.name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| text.clone());
+            doc.path = Some(text);
+        }
+    }
+
     /// [`rename_file`](Self::rename_file) for an automation caller confined to the write folder
     /// `root`: on Linux the move itself is made below that folder, with no link followed on the way
     /// (the folder is opened, each name down to the file's folder is opened with `O_NOFOLLOW`, and

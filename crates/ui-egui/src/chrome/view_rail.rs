@@ -17,9 +17,9 @@ use egui::Ui;
 use crate::PdfCraftApp;
 
 /// Shows the rail's view cluster in its column; nothing without an active document or a current page to view, and
-/// nothing while the controls sit in the bar above the document (#5240).
+/// nothing while the controls sit in the bar above the document (#5240) or in the toolbar of a host's window.
 pub(crate) fn show(app: &mut PdfCraftApp, ui: &mut Ui, max_height: f32) {
-    if !app.rail_controls_top {
+    if !app.rail_controls_top && !app.in_host_window() {
         // Keep the full width for the page and zoom fields when the controls overflow.
         Stack::new().gap(Gap::None).fill_width().room_height(max_height).scroll(Scroll::vertical().overlay()).show(ui, |ui, _| {
             ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| controls(app, ui, false));

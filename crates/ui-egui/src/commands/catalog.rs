@@ -215,8 +215,19 @@ fn content_hint(app: &PdfCraftApp, panel: crate::RightPanel) -> Option<&'static 
     }
 }
 
+/// Whether command `id` can run now, and the state of a toggle or a choice, for a host's menus (`embed_api`).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn state(app: &PdfCraftApp, ctx: &egui::Context, id: &str) -> (bool, Option<bool>) {
+    let command = CommandRef::new(id);
+    (enabled(app, ctx, &command), checked(app, &command))
+}
+
 /// Whether a command can run now.
 fn enabled(app: &PdfCraftApp, ctx: &egui::Context, command: &CommandRef) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.embedding.is_some() && crate::embed_api::left_out(&command.id) {
+        return false;
+    }
     let view = app.active.and_then(|i| app.views.get(i));
     let organize = view.is_some_and(|v| v.organize);
     let has_doc = view.is_some();

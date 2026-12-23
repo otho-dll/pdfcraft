@@ -51,6 +51,8 @@ pub use content_ui::TextDraft;
 pub use create_ui::Clip;
 pub use sign_ui::{DigitalIdEntry, SignDraft, SignGraphic, SignStep};
 mod dialogs;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod embed_api;
 mod shown_boxes;
 pub use edit_text_ui::{CropMode, ImageSelection};
 mod editing;
@@ -898,6 +900,9 @@ pub struct PdfCraftApp {
     pub community_card_closed: bool,
     /// Embedded mode (web iframe with `?embedded`): hides external community links (#2490).
     pub embedded: bool,
+    /// The app is a view in another program's window (`embed_api`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) embedding: Option<embed_api::Embedding>,
     /// What draws the window, for the About window's Copy button (`GPU, name (backend, type)`); the host
     /// sets it once the graphics are up, and a headless run leaves it unknown.
     pub renderer: Option<String>,

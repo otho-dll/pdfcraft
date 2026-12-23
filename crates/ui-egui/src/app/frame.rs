@@ -1,6 +1,7 @@
 use super::PdfCraftApp;
 
-use craft::ui::runtime::frame::FrameInput;
+use craft::ui::runtime::env::WindowKey;
+use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::embed;
 
 impl PdfCraftApp {
@@ -22,26 +23,48 @@ impl PdfCraftApp {
             self.set_title_bar_choice(ctx, self.title_bar_choice);
         }
         self.control_before_input(ctx);
+        embed::before_input(ctx, |output| self.frame_from(ctx, &output));
+    }
+
+    /// The app is a view in another program's window (`embed_api`), which has the title, the fonts and the tabs.
+    pub(crate) fn in_host_window(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        let embedded = self.embedding.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let embedded = false;
+        embedded
+    }
+
+    /// The key of the app's shell and notices: its own when it is a view in a host's window.
+    pub(crate) fn window_key(&self) -> WindowKey {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(embedding) = &self.embedding {
+            return embedding.key.clone();
+        }
+        WindowKey::main()
+    }
+
+    /// Runs what the runtime gathered since the last frame and makes this frame's input.
+    pub(crate) fn frame_from(&mut self, ctx: &egui::Context, output: &FrameOutput) -> FrameInput {
         let typing_refused = std::mem::take(&mut self.typing_refused);
         let command_guard = self.take_agent_command_guard();
-        embed::before_input(ctx, |output| {
-            crate::agent_scope::confine(command_guard.as_ref(), || {
-                for fired in &output.fired {
-                    // A key pressed with typing the field refused (⌘S right after Enter) goes with the refusal.
-                    if typing_refused && fired.source == craft::ui::runtime::commands::FireSource::Key {
-                        continue;
-                    }
-                    self.run_fired(ctx, fired);
+        crate::agent_scope::confine(command_guard.as_ref(), || {
+            for fired in &output.fired {
+                // A key pressed with typing the field refused (⌘S right after Enter) goes with the refusal.
+                if typing_refused && fired.source == craft::ui::runtime::commands::FireSource::Key {
+                    continue;
                 }
-            });
-            for declined in &output.declined {
-                self.run_declined(declined);
+                self.run_fired(ctx, fired);
             }
-            self.sync_host_locale();
-            let commands = crate::commands::catalog::command_input(self, ctx);
-            FrameInput::new(self.root_env(ctx)).commands(commands).host(self.host.clone())
         });
+        for declined in &output.declined {
+            self.run_declined(declined);
+        }
+        self.sync_host_locale();
+        let commands = crate::commands::catalog::command_input(self, ctx);
+        let input = FrameInput::new(self.root_env(ctx)).commands(commands).host(self.host.clone());
         self.last_frame_active = self.active_ids().map(|(_, id)| id);
+        input
     }
 
     fn sync_host_locale(&mut self) {

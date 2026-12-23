@@ -133,35 +133,38 @@ impl PdfCraftApp {
     fn reload_view(&mut self, ctx: &egui::Context, i: usize, bytes: Arc<Vec<u8>>) {
         let Some(id) = self.views.get(i).map(|v| v.id) else { return };
         match self.session.reload(id, bytes) {
-            Ok(()) => {
-                // Whatever was unsaved is gone, so there is nothing left to recover, and no
-                // signature placed since the last save is left to ask about locking (#2149).
-                self.forget_recovery(id);
-                self.placed_signatures.remove(&id);
-                if let (Some(view), Some(doc)) = (self.views.get_mut(i), self.session.get(id)) {
-                    view.document_replaced(ctx, &doc.info);
-                }
-                // Every tab shows the new version, so the notice is answered in all of them.
-                for view in self.views.iter_mut().filter(|v| v.id == id) {
-                    view.disk_changed = false;
-                }
-                self.share_redaction_state(i);
-                // What the form's scripts said while it opened, as on opening. A tab in the background keeps it until
-                // it is shown, as its other script output waits (the frame hands on only the active document's):
-                // its messages and a failure's notice aren't said over another document. `handle_js` acts on the
-                // document's first tab (a page to go to, the Print request's selecting it): when `i` is another
-                // tab, `sync_views` would then refresh the first tab over that, or skip it as the acting one and
-                // leave it stale. The output waits for `script_tick`, after `sync_views` has brought every tab up
-                // to date.
-                if self.active == Some(i) && self.views.iter().position(|v| v.id == id) == Some(i) {
-                    let out = self.session.take_js_output(id);
-                    self.handle_js(ctx, id, out);
-                }
-            }
+            Ok(()) => self.after_reload(ctx, i, id),
             Err(e) => {
                 let name = self.session.get(id).map(|d| d.name.clone()).unwrap_or_default();
                 self.notify_fmt("Couldn't reload {name}: {e}", &[("name", &name), ("e", &e.to_string())]);
             }
+        }
+    }
+
+    /// Resets what tab `i` holds about the version that document `id` replaced.
+    pub(crate) fn after_reload(&mut self, ctx: &egui::Context, i: usize, id: DocId) {
+        // Whatever was unsaved is gone, so there is nothing left to recover, and no
+        // signature placed since the last save is left to ask about locking (#2149).
+        self.forget_recovery(id);
+        self.placed_signatures.remove(&id);
+        if let (Some(view), Some(doc)) = (self.views.get_mut(i), self.session.get(id)) {
+            view.document_replaced(ctx, &doc.info);
+        }
+        // Every tab shows the new version, so the notice is answered in all of them.
+        for view in self.views.iter_mut().filter(|v| v.id == id) {
+            view.disk_changed = false;
+        }
+        self.share_redaction_state(i);
+        // What the form's scripts said while it opened, as on opening. A tab in the background keeps it until
+        // it is shown, as its other script output waits (the frame hands on only the active document's):
+        // its messages and a failure's notice aren't said over another document. `handle_js` acts on the
+        // document's first tab (a page to go to, the Print request's selecting it): when `i` is another
+        // tab, `sync_views` would then refresh the first tab over that, or skip it as the acting one and
+        // leave it stale. The output waits for `script_tick`, after `sync_views` has brought every tab up
+        // to date.
+        if self.active == Some(i) && self.views.iter().position(|v| v.id == id) == Some(i) {
+            let out = self.session.take_js_output(id);
+            self.handle_js(ctx, id, out);
         }
     }
 }

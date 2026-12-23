@@ -154,6 +154,10 @@ impl PdfCraftApp {
         // The web page's title is what an embedding host reads to tell which file opened, so it
         // names the file even when the document asks to show its own title.
         let page_title = titled(front.and_then(|i| self.views.get(i)).and_then(|v| self.session.get(v.id)).map(|d| d.name.clone()));
+        // In a host's window the title is the host's.
+        if self.in_host_window() {
+            return;
+        }
         if title != self.window_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.window_title = title;
@@ -580,6 +584,8 @@ impl PdfCraftApp {
             startup_files: Vec::new(),
             community_card_closed: false,
             embedded: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            embedding: None,
             renderer: None,
             build_commit: None,
             build_date: None,
@@ -620,6 +626,10 @@ impl PdfCraftApp {
     /// The app's root values for this frame: appearance mode, motion, interface scale and the
     /// interface language's direction. The one place the app's `RootEnv` is built.
     pub(crate) fn root_env(&self, ctx: &egui::Context) -> RootEnv {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.embedding.is_some() {
+            return self.embedded_root();
+        }
         static SIZES: std::sync::OnceLock<Arc<craft::theme::AppSizes>> = std::sync::OnceLock::new();
         let sizes = SIZES.get_or_init(|| {
             let mut sizes = craft::theme::AppSizes::default();
@@ -680,9 +690,10 @@ impl PdfCraftApp {
         }
     }
 
-    /// Read mode and full screen hide the hotbar (the quick tools), and its tools window with it.
+    /// Read mode and full screen hide the hotbar (the quick tools), and its tools window with it; in a host's window
+    /// the host's toolbar has the tools.
     pub(crate) fn hotbar_hidden(&self) -> bool {
-        self.mode == crate::Mode::Read || self.screen_mode.body_only()
+        self.mode == crate::Mode::Read || self.screen_mode.body_only() || self.in_host_window()
     }
 
     /// The pages are covered, and no page key reaches them, a menu click's included: by a dialog or
@@ -872,7 +883,7 @@ impl eframe::App for PdfCraftApp {
 }
 
 impl PdfCraftApp {
-    fn logic_unguarded(&mut self, ctx: &egui::Context) {
+    pub(crate) fn logic_unguarded(&mut self, ctx: &egui::Context) {
         #[cfg(test)]
         self.injected_panic(crate::frame_guard::FramePart::Logic);
         // Files the operating system asked to open reach the intake before this frame opens it.
@@ -964,7 +975,7 @@ impl PdfCraftApp {
         self.sync_titles(ctx);
     }
 
-    fn ui_unguarded(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn ui_unguarded(&mut self, ui: &mut egui::Ui) {
         #[cfg(test)]
         self.injected_panic(crate::frame_guard::FramePart::Ui);
         let ctx = ui.ctx().clone();
@@ -973,7 +984,8 @@ impl PdfCraftApp {
         // order (the runtime installed the starting language's fonts at creation, L-227).
         let lang = self.drawn_language();
         i18n::set_current(lang);
-        if self.ui_font_language != Some(lang.code()) {
+        let own_window = !self.in_host_window();
+        if own_window && self.ui_font_language != Some(lang.code()) {
             crate::fonts::ui_fonts(lang).install(&ctx);
             self.ui_font_language = Some(lang.code());
         }
@@ -990,7 +1002,9 @@ impl PdfCraftApp {
         self.sync_titles(&ctx);
         // The accessible window takes the same name, so a screen reader (AT-SPI on Linux, UIA on
         // Windows) can tell it apart (#4614). egui builds the root node afresh every pass.
-        ctx.accesskit_node_builder(egui::accesskit_root_id(), |root| root.set_label(self.window_title.as_str()));
+        if own_window {
+            ctx.accesskit_node_builder(egui::accesskit_root_id(), |root| root.set_label(self.window_title.as_str()));
+        }
         // PLAN: assumed chrome::shell(&mut PdfCraftApp, &mut egui::Ui), the AppShell pass: menu bar, tab strip, mode bar, window edges and captions (pdf-chrome-w10).
         // The shell's body is the dock, whose document panel draws the page area or what takes its place
         // (`side_panels::document_view`).
@@ -1001,7 +1015,9 @@ impl PdfCraftApp {
         self.follow_screen_mode();
         if !self.full_screen_document() && !self.ocr_verify.open {
             // FitWindow and CenterWindow, once the document just opened is laid out.
-            self.window_preferences_frame(&ctx);
+            if own_window {
+                self.window_preferences_frame(&ctx);
+            }
             self.process_pending_edits(&ctx);
         }
         // Dialogs and notices show in full screen too: a refused field value or a failed save must be seen.

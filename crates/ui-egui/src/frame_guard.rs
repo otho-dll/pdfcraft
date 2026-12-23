@@ -52,6 +52,14 @@ impl PdfCraftApp {
         if let Err(e) = pdfcraft_engine::guard(|| self.autosave_now()) {
             log::error!("snapshotting unsaved documents after a frame panic failed: {e}");
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.panicking_frames >= MAX_PANICKING_FRAMES
+            && let Some(embedding) = self.embedding.as_mut()
+        {
+            // The window is the host's, with other work in it: this view stops, and the host says why.
+            embedding.failed = Some(message.to_string());
+            return;
+        }
         if self.panicking_frames >= MAX_PANICKING_FRAMES {
             // Every frame panics: the window can't be used or even closed from the app. End it as
             // before this guard; the snapshots above are offered for recovery on the next start.

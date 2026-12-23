@@ -58,6 +58,10 @@ impl PdfCraftApp {
     pub fn open_print(&mut self) {
         let Some((i, id)) = self.active_ids() else { return };
         #[cfg(not(target_arch = "wasm32"))]
+        if self.ask_host(crate::embed_api::HostRequest::Print) {
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         let (printers, listening) = if self.printer_source.is_some() {
             // The list from the last time the dialog opened, until the fresh one arrives.
             let receiver = self.list_printers();
